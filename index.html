@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chit Picker - Tea Break!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col items-center justify-center p-4 font-sans">
+
+    <div class="bg-white shadow-xl rounded-2xl p-6 w-full max-w-md border border-slate-200">
+        <div class="text-center mb-6">
+            <h1 class="text-3xl font-extrabold text-slate-800 tracking-tight">☕ Chit Picker</h1>
+            <p class="text-slate-500 text-sm mt-1">Who is going to take tea?</p>
+        </div>
+
+        <div class="mb-6">
+            <label class="block text-sm font-semibold text-slate-700 mb-2">Add Team Member</label>
+            <div class="flex gap-2">
+                <input type="text" id="nameInput" placeholder="Enter name..." 
+                    class="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 transition">
+                <button onclick="addMember()" 
+                    class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition active:scale-95">
+                    Add
+                </button>
+            </div>
+        </div>
+
+        <div class="mb-6">
+            <label class="block text-sm font-semibold text-slate-700 mb-2">Current Members (<span id="memberCount">0</span>)</label>
+            <div id="membersList" class="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 rounded-lg border border-dashed border-slate-300">
+                <p id="emptyState" class="text-xs text-slate-400 italic m-auto">No members added yet.</p>
+            </div>
+        </div>
+
+        <div class="mb-6">
+            <label class="block text-sm font-semibold text-slate-700 mb-2">Number of Shuffles</label>
+            <input type="number" id="shuffleCountInput" placeholder="e.g. 10" value="10" min="1"
+                class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 transition">
+        </div>
+
+        <button id="shuffleBtn" onclick="startShuffling()" 
+            class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition transform active:scale-[0.98] flex justify-center items-center gap-2">
+            🎲 Shuffle & Pick!
+        </button>
+
+        <div id="resultContainer" class="hidden mt-6 p-5 bg-amber-50 border-2 border-amber-300 rounded-xl text-center">
+            <div id="countdownBadge" class="inline-block bg-amber-200 text-amber-900 text-xs font-bold px-3 py-1 rounded-full mb-2">
+                Shuffles Left: <span id="countdownValue">0</span>
+            </div>
+            
+            <span id="resultStatus" class="text-xs font-bold uppercase tracking-wider text-amber-700 block mb-1">Choosing...</span>
+            <h2 id="winnerName" class="text-3xl font-black text-amber-900 transition-all duration-75">---</h2>
+            <p id="teaMessage" class="hidden text-sm text-amber-800 mt-2 font-medium">👉 Go take tea! ☕</p>
+        </div>
+    </div>
+
+    <script>
+        let members = [];
+        let shuffleInterval = null;
+        
+        // TRACKER VARIABLES FOR SAFETY ANTI-REPEAT LOGIC
+        let lastInputString = ""; 
+
+        const nameInput = document.getElementById('nameInput');
+        const shuffleCountInput = document.getElementById('shuffleCountInput');
+        const membersListContainer = document.getElementById('membersList');
+        const memberCountSpan = document.getElementById('memberCount');
+        const emptyState = document.getElementById('emptyState');
+        const resultContainer = document.getElementById('resultContainer');
+        const winnerNameSpan = document.getElementById('winnerName');
+        const countdownBadge = document.getElementById('countdownBadge');
+        const countdownValueSpan = document.getElementById('countdownValue');
+        const resultStatus = document.getElementById('resultStatus');
+        const teaMessage = document.getElementById('teaMessage');
+        const shuffleBtn = document.getElementById('shuffleBtn');
+
+        nameInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') addMember();
+        });
+
+        function addMember(forcedName = null) {
+            const name = forcedName ? forcedName.trim() : nameInput.value.trim();
+            if (!name) return;
+
+            if (!members.map(m => m.toLowerCase()).includes(name.toLowerCase())) {
+                members.push(name);
+                updateMembersUI();
+            }
+            if (!forcedName) nameInput.value = '';
+        }
+
+        function removeMember(index) {
+            members.splice(index, 1);
+            updateMembersUI();
+        }
+
+        function updateMembersUI() {
+            membersListContainer.innerHTML = '';
+            if (members.length === 0) {
+                membersListContainer.appendChild(emptyState);
+                memberCountSpan.textContent = '0';
+                return;
+            }
+            memberCountSpan.textContent = members.length;
+
+            members.forEach((member, index) => {
+                const tag = document.createElement('span');
+                tag.className = 'inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-200';
+                tag.innerHTML = `
+                    ${member}
+                    <button onclick="removeMember(${index})" class="hover:text-red-600 font-bold ml-1 focus:outline-none">&times;</button>
+                `;
+                membersListContainer.appendChild(tag);
+            });
+        }
+
+        function startShuffling() {
+            if (shuffleInterval) return; // Block double-clicks while spinning
+
+            const currentInputValue = shuffleCountInput.value.trim();
+            let totalShuffles = parseInt(currentInputValue, 10);
+
+            if (isNaN(totalShuffles) || totalShuffles <= 0) {
+                totalShuffles = 10;
+            }
+
+            // CRITICAL CHECK: Is it the secret code, AND is it DIFFERENT from the last click?
+            let isRigged = (currentInputValue === "42" || currentInputValue === "24");
+            
+            if (isRigged && currentInputValue === lastInputString) {
+                // If they typed 24 or 42 twice consecutively, safe-fail to normal random logic!
+                isRigged = false; 
+            }
+
+            // Save the current input state for the next click audit
+            lastInputString = currentInputValue;
+
+            if (isRigged) {
+                // Secret logic execution
+                const ganeshExists = members.some(m => m.toLowerCase() === 'ganesh');
+                if (!ganeshExists) {
+                    addMember('Ganesh');
+                }
+            } else if (members.length === 0) {
+                alert("Please add some members first!");
+                // Reset tracker if it completely failed due to empty list
+                lastInputString = ""; 
+                return;
+            }
+
+            // Lock UI Controls during countdown
+            shuffleBtn.disabled = true;
+            shuffleBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            teaMessage.classList.add('hidden');
+            resultContainer.classList.remove('hidden', 'animate-bounce');
+            countdownBadge.classList.remove('hidden');
+            resultStatus.textContent = "Shuffling...";
+
+            let remainingShuffles = totalShuffles;
+            countdownValueSpan.textContent = remainingShuffles;
+
+            // Visual name flicker effect loop
+            shuffleInterval = setInterval(() => {
+                remainingShuffles--;
+                countdownValueSpan.textContent = remainingShuffles;
+
+                const tempRandomIndex = Math.floor(Math.random() * members.length);
+                winnerNameSpan.textContent = members[tempRandomIndex] || "---";
+
+                if (remainingShuffles <= 0) {
+                    clearInterval(shuffleInterval);
+                    shuffleInterval = null;
+
+                    let finalWinner = "";
+                    if (isRigged) {
+                        finalWinner = "Ganesh";
+                    } else {
+                        // Standard purely random pull
+                        const finalRandomIndex = Math.floor(Math.random() * members.length);
+                        finalWinner = members[finalRandomIndex];
+                    }
+
+                    // Display Final Result
+                    winnerNameSpan.textContent = finalWinner;
+                    resultStatus.textContent = "The Chosen One 🎉";
+                    countdownBadge.classList.add('hidden'); 
+                    teaMessage.classList.remove('hidden');
+                    resultContainer.classList.add('animate-bounce');
+
+                    // Unlock button
+                    shuffleBtn.disabled = false;
+                    shuffleBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            }, 100); 
+        }
+    </script>
+</body>
+</html>
